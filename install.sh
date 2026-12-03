@@ -7,6 +7,7 @@
 #          --mirror github|cn   github: GitHub Releases only; cn: China mirror (Tencent COS) first,
 #                               GitHub second. Default: GitHub first, the China mirror when it fails.
 #                               Same as env RST_MIRROR=github|cn.
+#          --site "<host or IP> ..."   address(es) analysts open (default: this host's IP + hostname)
 #          --download-only   verify and save the archive in the current directory, deploy nothing
 #                            (carry it to an air-gapped host and run deploy.sh there)
 #
@@ -16,6 +17,8 @@
 # the Reallysec release key embedded below): the archive must match the signed sha256, or
 # nothing is installed. Without --version the newest signed release is installed (a release
 # whose manifest is not uploaded yet, minutes after the build, is skipped with a message).
+# It asks nothing: Zabbix, the LLM and the license are configured in the web UI afterwards,
+# and the admin password is generated and printed at the end.
 # Re-running it (a newer version) keeps .env and state/machine-id in the install directory.
 set -euo pipefail
 
@@ -61,14 +64,15 @@ Q7GqtPUnVqird+dltRBB83duOIGQmRCvNMcfxIXqXRjxdp3DHeGD9rhtEIjbX49z
 5sg9f8iQ5VqA1Ag0b8XvdC7r4LGwFqluweb4frlHdaHBAgMBAAE=
 -----END PUBLIC KEY-----'
 
-VERSION=""; DOWNLOAD_ONLY=0; MIRROR="${RST_MIRROR:-}"
+VERSION=""; DOWNLOAD_ONLY=0; MIRROR="${RST_MIRROR:-}"; SITE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --download-only) DOWNLOAD_ONLY=1; shift ;;
     --version) VERSION="${2#v}"; shift 2 ;;
     --dir)     DIR="${2:?}"; shift 2 ;;
     --mirror)  MIRROR="${2:?}"; shift 2 ;;
-    -h|--help) sed -n '2,19p' "$0" 2>/dev/null || true; exit 0 ;;
+    --site)    SITE="${2:?}"; shift 2 ;;
+    -h|--help) sed -n '2,23p' "$0" 2>/dev/null || true; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -93,7 +97,6 @@ if [ "$DOWNLOAD_ONLY" = 0 ]; then
   [ "$(id -u)" = 0 ] || fail "run as root: pipe to 'sudo bash'."
   command -v docker >/dev/null || fail "Docker Engine 24+ is required. Install it first, e.g.: curl -fsSL https://get.docker.com | sh"
   docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 is required (the docker compose plugin)."
-  [ -r /dev/tty ] || fail "deploy.sh asks questions; run this from an interactive terminal."
 fi
 
 # Scratch space for the manifest (and, when installing, the archive).
@@ -224,7 +227,10 @@ fetch_bundle() {
 
 if [ "$DOWNLOAD_ONLY" = 1 ]; then
   fetch_bundle
-  say "== saved $PWD/$ARCHIVE; on the target host: tar xzf $ARCHIVE && cd ${ARCHIVE%.tar.gz} && ./deploy.sh"
+  # Bundles from before 2.0.2 unpack into the old RST-Zabbix-AI-Copilot-<v>/ root.
+  # Read only the first entry (head closes the pipe early, so tar's SIGPIPE is swallowed under pipefail).
+  top="$({ tar tzf "$ARCHIVE" 2>/dev/null || true; } | head -n1 | sed 's|^\./||; s|/.*||')"
+  say "== saved $PWD/$ARCHIVE; on the target host: tar xzf $ARCHIVE && cd ${top:-${ARCHIVE%.tar.gz}} && ./deploy.sh"
   exit 0
 fi
 
@@ -241,4 +247,5 @@ tar xzf "$ARCHIVE" -C "$DIR" --strip-components=1
 say "== unpacked; starting deploy.sh"
 cd "$DIR"
 rm -rf "$WORK"   # exec skips the EXIT trap
-exec ./deploy.sh </dev/tty
+# curl | bash: stdin is this script itself; deploy.sh reads nothing, keep it that way.
+exec ./deploy.sh ${SITE:+--site "$SITE"} </dev/null

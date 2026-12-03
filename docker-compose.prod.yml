@@ -35,7 +35,7 @@ services:
     # Tag is installer-managed: deploy/rst-update.sh writes GATEWAY_IMAGE_TAG into
     # .env on a health-gated release install / rollback. The default here is the
     # release version source of truth (scripts/build-release.sh reads it).
-    image: rst-ai-copilot-for-zabbix-gateway:${GATEWAY_IMAGE_TAG:-2.1.1}
+    image: rst-ai-copilot-for-zabbix-gateway:${GATEWAY_IMAGE_TAG:-2.2.0}
     container_name: rst-ai-copilot-for-zabbix-gateway
     restart: unless-stopped
     # Resource ceiling so one runaway request / memory leak can't starve the
@@ -46,8 +46,9 @@ services:
           cpus: "${RST_GATEWAY_CPUS:-2}"
           memory: ${RST_GATEWAY_MEM:-2g}
     environment:
-      # ── Customer Zabbix (REQUIRED — this stack ships no Zabbix) ──
-      - ZABBIX_URL=${ZABBIX_URL:?set ZABBIX_URL to the customer's Zabbix JSON-RPC endpoint (…/api_jsonrpc.php) in .env}
+      # ── Customer Zabbix (this stack ships no Zabbix). Usually left empty here and
+      # set in the UI (Settings → Zabbix connection, saved to settings.yml). ──
+      - ZABBIX_URL=${ZABBIX_URL:-}
       # Prefer a long-lived API token; user/password are the fallback.
       - ZABBIX_TOKEN=${ZABBIX_TOKEN:-}
       - ZABBIX_USER=${ZABBIX_USER:-}
@@ -57,10 +58,10 @@ services:
       # Restrict which host groups are queryable (security control — leave empty
       # to allow all). Set to the customer's monitored groups.
       - RST_INDEX_WHITELIST=${RST_INDEX_WHITELIST:-}
-      # ── LLM provider (REQUIRED) ──
-      - LLM_API_KEY=${LLM_API_KEY:?set LLM_API_KEY in .env}
+      # ── LLM provider. Usually left empty here and set in the UI (Settings → AI). ──
+      - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://ark.cn-beijing.volces.com/api/v3}
-      - LLM_MODEL=${LLM_MODEL:?set LLM_MODEL in .env}
+      - LLM_MODEL=${LLM_MODEL:-}
       # ── Auth — required in this stack. Caddy injects the shared secret upstream. ──
       - RST_GATEWAY_SHARED_SECRET=${RST_GATEWAY_SHARED_SECRET:?set RST_GATEWAY_SHARED_SECRET in .env}
       - RST_ADMIN_TOKEN=${RST_ADMIN_TOKEN:?set RST_ADMIN_TOKEN in .env}
@@ -75,7 +76,7 @@ services:
       # ── Online update (content packs + image releases) ──
       # Running version: the heartbeat reports it, and release_store only offers
       # a release newer than this. Follows GATEWAY_IMAGE_TAG (rst-update.sh bumps it).
-      - APP_VERSION=${APP_VERSION:-${GATEWAY_IMAGE_TAG:-2.1.1}}
+      - APP_VERSION=${APP_VERSION:-${GATEWAY_IMAGE_TAG:-2.2.0}}
       # Release staging — a HOST bind mount (see volumes) so the host-side
       # deploy/rst-update.sh reads what the gateway downloaded and verified.
       - RST_RELEASE_DIR=/app/release
@@ -122,6 +123,14 @@ services:
       # SNI fallback for bare-IP access (see Caddyfile); one name only.
       - CADDY_DEFAULT_SNI=${CADDY_DEFAULT_SNI:-${CADDY_SITE_ADDRESS}}
       - RST_GATEWAY_SHARED_SECRET=${RST_GATEWAY_SHARED_SECRET:?set RST_GATEWAY_SHARED_SECRET in .env}
+      # Caddy only proxies to gateway:8000 and issues its own certs; it never needs an
+      # outbound proxy. A host with proxies in ~/.docker/config.json injects HTTP(S)_PROXY
+      # into every container, which would send gateway:8000 through it (502).
+      - NO_PROXY=*
+      - no_proxy=*
+      # Content hash of the Caddyfile, written by deploy.sh: a changed file
+      # changes this value, so `up -d` recreates caddy (it reads the file once).
+      - RST_CADDYFILE_SHA=${RST_CADDYFILE_SHA:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
