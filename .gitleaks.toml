@@ -1,0 +1,9 @@
+title = "RST AI Copilot for Zabbix"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test setup: an iteration count next to a name containing 'auth'"
+regexTarget = "line"
+regexes = ['''"PBKDF2_ITERATIONS", 1000''']

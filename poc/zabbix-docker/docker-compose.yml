@@ -1,0 +1,89 @@
+# RST AI Copilot for Zabbix — 本地 Zabbix 实例 (7.0 LTS)
+#
+# 起停:
+#   docker compose -f poc/zabbix-docker/docker-compose.yml up -d
+#   docker compose -f poc/zabbix-docker/docker-compose.yml down        # 保留数据
+#   docker compose -f poc/zabbix-docker/docker-compose.yml down -v     # 连数据一起删
+#
+# Web UI : http://localhost:8080   (默认账号 Admin / zabbix)
+# API    : http://localhost:8080/api_jsonrpc.php
+# Server : localhost:10051 (trapper)
+#
+# Postgres 不对外暴露端口(宿主机 5432 已被占用),仅在内部网络可达。
+
+name: rst-zabbix
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: zabbix_pwd
+      POSTGRES_DB: zabbix
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - zbx
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zabbix -d zabbix"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:alpine-7.0-latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_SERVER_HOST: postgres
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: zabbix_pwd
+      POSTGRES_DB: zabbix
+    ports:
+      - "10051:10051"
+    networks:
+      - zbx
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:alpine-7.0-latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      zabbix-server:
+        condition: service_started
+    environment:
+      ZBX_SERVER_HOST: zabbix-server
+      DB_SERVER_HOST: postgres
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: zabbix_pwd
+      POSTGRES_DB: zabbix
+      PHP_TZ: Asia/Shanghai
+    ports:
+      - "8080:8080"
+    networks:
+      - zbx
+
+  # 自带一个 agent,让 "Zabbix server" 主机能上报真实监控数据,
+  # 这样前端 copilot 接后端后能查到实际的 problem / item / history。
+  zabbix-agent:
+    image: zabbix/zabbix-agent2:alpine-7.0-latest
+    restart: unless-stopped
+    depends_on:
+      zabbix-server:
+        condition: service_started
+    environment:
+      ZBX_HOSTNAME: "Zabbix server"
+      ZBX_SERVER_HOST: zabbix-server
+    networks:
+      - zbx
+
+volumes:
+  pgdata:
+
+networks:
+  zbx:
+    driver: bridge

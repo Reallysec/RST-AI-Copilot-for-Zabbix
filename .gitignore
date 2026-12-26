@@ -1,0 +1,78 @@
+# ── License secrets that MUST NEVER be committed or packaged ──
+secrets/
+# Per-feature data keys, if ever written to a file locally.
+*.dk
+*.dk.b64
+# Left over from the removed sealed-feature dev mode; may still exist locally.
+.rst-dev-unseal
+
+# ── License runtime state (per-install; not source) ──
+license.json
+license.test.json
+quota.json
+server_guid
+poc/license.json
+poc/license.test.json
+poc/quota.json
+poc/server_guid
+
+# The signing PRIVATE key never belongs here. Only the PUBLIC key ships.
+keys/*private*
+keys/*.key
+# Host updater records (docker-compose.prod.yml mounts public/)
+/.rst-update/
+
+# Release signing private keys (updater/cmd/relsign keygen) live offline, never here.
+*.key
+
+# ── Local config holding real secrets (templates *.example DO ship) ──
+.env
+poc/.env
+poc/.env.op
+poc/llm_providers.yml
+
+# ── Dead pre-converge SDK forks — reference only, never shipped ──
+*.fork-pre-converge
+
+# ── Python ──
+__pycache__/
+*.py[cod]
+*.so
+*.pyd
+.venv/
+poc/.venv/
+build/
+dist/
+*.egg-info/
+
+# ── Node / frontend ──
+node_modules/
+poc/frontend/node_modules/
+poc/frontend/dist/
+.vite/
+*.local
+
+# Runtime audit SQLite (churns every AI call)
+poc/state/audit.db
+# Accounts, password hashes, session signing key — never commit
+poc/state/users.db*
+poc/state/baseline.db*
+poc/state/assets.db*
+
+# Uvicorn runtime logs (per-run; not source)
+poc/uvicorn.out.log
+poc/uvicorn.err.log
+*.out.log
+*.err.log
+
+# ── Deployment runtime state (per-host; not source) ──
+# machine-id = license fingerprint anchor; certs/ = customer TLS CA bundles;
+# backups/ = backup.sh output tarballs.
+/state/
+/certs/
+/backups/
+# Root .env holding real secrets (the *.example template DOES ship).
+/.env
+
+# Whitepaper lab run state (poc/scenario-lab/run-backend.sh)
+poc/state-wp/

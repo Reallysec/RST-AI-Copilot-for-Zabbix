@@ -1,0 +1,131 @@
+# Full-stack PoC deployment: Zabbix 7.0 (+ Postgres + agent) + Gateway in one
+# network. Self-contained — good for demos and evaluation.
+#
+#   1. cp .env.example .env  &&  fill in LLM_API_KEY / LLM_MODEL
+#   2. mkdir -p state && openssl rand -hex 16 > state/machine-id   # license anchor (once)
+#   3. docker compose up -d --build
+#   4. open http://localhost:18765/v2/       (gateway UI)
+#      Zabbix UI: http://localhost:8080      (Admin / zabbix)
+#
+# For a HARDENED deployment against the customer's EXISTING Zabbix (TLS + login,
+# no bundled Zabbix), use docker-compose.prod.yml instead.
+# For local dev (uvicorn + vite with --reload), bring up only the Zabbix stack
+# via poc/zabbix-docker/docker-compose.yml and run the backend on the host.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: rst-zabbix-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: zabbix_pwd
+      POSTGRES_DB: zabbix
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zabbix -d zabbix"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:alpine-7.0-latest
+    container_name: rst-zabbix-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_SERVER_HOST: postgres
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: zabbix_pwd
+      POSTGRES_DB: zabbix
+    ports:
+      - "10051:10051"
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:alpine-7.0-latest
+    container_name: rst-zabbix-web
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      zabbix-server:
+        condition: service_started
+    environment:
+      ZBX_SERVER_HOST: zabbix-server
+      DB_SERVER_HOST: postgres
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: zabbix_pwd
+      POSTGRES_DB: zabbix
+      PHP_TZ: Asia/Shanghai
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  # A bundled agent so the "Zabbix server" host reports real monitoring data,
+  # giving the copilot actual problems / items / history to query.
+  zabbix-agent:
+    image: zabbix/zabbix-agent2:alpine-7.0-latest
+    container_name: rst-zabbix-agent
+    restart: unless-stopped
+    depends_on:
+      zabbix-server:
+        condition: service_started
+    environment:
+      ZBX_HOSTNAME: "Zabbix server"
+      ZBX_SERVER_HOST: zabbix-server
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: rst-ai-copilot-for-zabbix-gateway:1.0.0
+    container_name: rst-ai-copilot-for-zabbix-gateway
+    restart: unless-stopped
+    environment:
+      # Bundled Zabbix — reachable on the internal network. Default login is
+      # Admin / zabbix; swap to a scoped API token for anything beyond a demo.
+      - ZABBIX_URL=http://zabbix-web:8080/api_jsonrpc.php
+      - ZABBIX_PUBLIC_URL=http://localhost:8080
+      - ZABBIX_USER=${ZABBIX_USER:-Admin}
+      - ZABBIX_PASSWORD=${ZABBIX_PASSWORD:-zabbix}
+      - ZABBIX_TOKEN=${ZABBIX_TOKEN:-}
+      # ─── LLM provider (required) — set in the root .env file ───
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://ark.cn-beijing.volces.com/api/v3}
+      - LLM_MODEL=${LLM_MODEL:-}
+      # ─── Auth — set BOTH in production. Unset = no API auth + localhost-only admin ───
+      - RST_GATEWAY_SHARED_SECRET=${RST_GATEWAY_SHARED_SECRET:-}
+      - RST_ADMIN_TOKEN=${RST_ADMIN_TOKEN:-}
+      # ─── License (public key baked into image) ───
+      - RST_LICENSE_PUBLIC_KEY_PATH=/app/keys/license_public.pem
+      - LICENSE_SERVER_URL=${LICENSE_SERVER_URL:-https://license.reallysec.com}
+      - RST_MASKING_MODE=${RST_MASKING_MODE:-}
+    ports:
+      # host:container — uvicorn listens on 8000 inside; 18765 on the host.
+      # 18765 (not 8765) sits ABOVE the Windows TCP dynamic-port range
+      # (1024–15000): Docker Desktop's winnat reserves rotating blocks inside
+      # that range, which would otherwise make 8765 intermittently unbindable.
+      # Loopback only: the gateway trusts forwarding / identity headers from
+      # RST_TRUSTED_PROXIES (default loopback + 172.16.0.0/12), and Docker
+      # Desktop presents host connections from the bridge (172.x). Production
+      # puts Caddy in front (docker-compose.prod.yml) and publishes no gateway port.
+      - "127.0.0.1:18765:8000"
+    volumes:
+      - gateway_state:/app/state
+      # License hardware-fingerprint anchor — generate ONCE, never regenerate:
+      #   openssl rand -hex 16 > state/machine-id
+      - ./state/machine-id:/etc/machine-id:ro
+    depends_on:
+      zabbix-web:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  gateway_state:

@@ -1,0 +1,41 @@
+checks:
+- id: seed_cpu
+  type: metric_threshold
+  item_key: app.cpu
+  comparator: gt
+  threshold: 80.0
+  host_group: RST-Test
+  enabled: true
+  severity: high
+- id: all_problems
+  type: problem_summary
+  item_key: ''
+  comparator: eq
+  threshold: 0.0
+  host_group: ''
+  enabled: true
+  severity: medium
+tasks:
+- id: t2
+  name: full-scan
+  cron: ''
+  enabled: true
+  host_group: ''
+  checks:
+  - seed_cpu
+  - all_problems
+  template: default
+  channels: []
+templates:
+- id: default
+  title: Infra Inspection
+  sections:
+  - overview
+  - trend
+  - findings
+  - problems
+  - suggestion
+  ai_tone_prompt: You are an SRE. Be concise.
+  alert_severity: high
+channels: []
+timezone: UTC

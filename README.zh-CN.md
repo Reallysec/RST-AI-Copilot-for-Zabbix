@@ -1,18 +1,18 @@
 <p align="center">
-  <img src=".github/assets/product-mark.svg" width="96" height="96" alt="RST AI Copilot for Zabbix">
+  <img src="poc/frontend/public/product-mark.svg" width="96" height="96" alt="RST AI Copilot for Zabbix">
 </p>
 
 <h1 align="center">RST AI Copilot for Zabbix</h1>
 
 <p align="center">
   <b>问网络，找根因。</b><br>
-  私有化部署的 Zabbix AI 运维助手：把告警风暴收敛成一个根因，用自然语言回答网络问题，并给出处置建议。<br>
+  开源、私有化部署的 Zabbix AI 运维助手：把告警风暴收敛成一个根因，用自然语言回答网络问题，并给出处置建议。<br>
   默认只读、变更需人工确认、可离线运行。
 </p>
 
 <p align="center">
   <a href="https://github.com/reallysec/RST-AI-Copilot-for-Zabbix/releases"><img src="https://img.shields.io/github/v/release/reallysec/RST-AI-Copilot-for-Zabbix?label=release&color=D40000" alt="最新版本"></a>
-  <img src="https://img.shields.io/badge/免费-社区版-1BA9F5" alt="免费社区版">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-1BA9F5" alt="许可证：AGPL-3.0"></a>
   <img src="https://img.shields.io/badge/Zabbix-6.0%E2%80%937.4-D40000" alt="Zabbix 6.0 至 7.4">
   <img src="https://img.shields.io/badge/部署-Docker-2496ED?logo=docker&logoColor=white" alt="Docker 部署">
   <a href="https://reallysec.com/docs/zabbix-ai-copilot"><img src="https://img.shields.io/badge/文档-reallysec.com-343741" alt="文档"></a>
@@ -43,7 +43,7 @@
 curl -fsSL https://github.com/reallysec/RST-AI-Copilot-for-Zabbix/releases/latest/download/install.sh | sudo bash
 ```
 
-脚本下载最新安装包，用签名的发版清单校验，解压到 `/opt/rst-ai-copilot-for-zabbix` 并运行 `deploy.sh`。所有版本是同一个安装包：不导入许可时即为免费的社区版，在**设置 → 产品激活**页面激活许可后原地解锁专业版或企业版。离线主机可以在另一台机器上加 `--download-only` 下载，再把安装包拷过去。
+脚本下载最新安装包，用签名的发版清单校验，解压到 `/opt/rst-ai-copilot-for-zabbix` 并运行 `deploy.sh`。不需要账号、注册或激活。离线主机可以在另一台机器上加 `--download-only` 下载，再把安装包拷过去。
 
 也可以自己从 [Releases](https://github.com/reallysec/RST-AI-Copilot-for-Zabbix/releases) 下载：
 
@@ -53,19 +53,23 @@ tar xzf RST-AI-Copilot-for-Zabbix-<版本>.tar.gz
 cd RST-AI-Copilot-for-Zabbix-<版本> && ./deploy.sh
 ```
 
-`deploy.sh` 会加载镜像、生成密钥和主机指纹、询问大模型和 Zabbix 端点，然后在 Caddy TLS 后面启动服务。网关不直接对外：主机上只有 Caddy 监听端口。服务就绪后打开 `https://<域名或IP>/v2/`。
+`deploy.sh` 不问任何问题：加载镜像，生成密钥和 `admin` 口令，在 Caddy TLS 后面启动服务，最后打印访问地址和口令。网关不直接对外：主机上只有 Caddy 监听端口。打开 `https://<域名或IP>/v2/` 登录，再在网页里配置 Zabbix 连接和大模型。
 
 默认证书由 Caddy 内置 CA 签发，浏览器会提示不受信任，信任其根证书即可。要换成自己的证书，改 `Caddyfile` 里的 `tls` 一行（见安装包内的部署手册 `docs/INSTALL.md`）。
 
-**激活许可**（社区版跳过）：以管理员身份打开**设置 → 产品激活**。在线：粘贴许可密钥并激活，自动绑定本机（需要出站访问 `license.reallysec.com:443`）。离线（企业版）：复制主机指纹，到 [console.reallysec.com](https://console.reallysec.com) 或联系销售获取许可文件后导入。
+不用官方安装包、从源码构建镜像：
 
-**升级**：网关每天自动检查一次本仓库 Releases 上有没有更新的签名版本。下载后版本进入暂存，在主机上运行 `sudo ./deploy/rst-update.sh` 安装，带健康检查，失败自动回滚。
+```bash
+docker build --build-arg BACKEND_STAGE=backend-plain -t rst-copilot .
+```
+
+**升级**：网关每天到本仓库 Releases 查一次有没有新的签名版本。只有管理员操作才会安装：在设置页一键更新，或在主机上运行 `sudo ./deploy/rst-update.sh`，都带健康检查，失败自动回滚。安装前会列出跳过的每个版本的更新说明，设置页保留最近三次更新的记录。设 `RST_UPDATE_CHECK=0` 可关闭检查。
 
 **从 2.0.1 及更早升级**：2.0.2 起安装包、镜像和容器改了名，老网关无法在线升级到 2.0.2，需要手动升级一次：运行上面的安装命令（已有的 `/opt/rst-zabbix-ai-copilot` 安装会原地升级），或把安装包解压到原目录运行 `./deploy.sh` 并保留 `.env`。不要换目录：数据卷名和许可绑定的主机指纹都跟着目录走。之后照常在线更新。
 
 ## 功能
 
-以下功能社区版全部免费（1 个用户、1 个节点、模型调用不限次数，模型自备）。
+以下能力全部开源，不限用户数、查询量、故障量和模型调用次数。模型由你自带。
 
 - **智能查询**：自然语言转 Zabbix API 调用（问题、事件、监控项、历史数据、触发器），结果表和趋势图，支持多轮追问。
 - **实时故障**：轮询 Zabbix 问题或接入 Zabbix webhook 媒介，每条问题自动摘要，变更信号，可直接确认。
@@ -73,7 +77,12 @@ cd RST-AI-Copilot-for-Zabbix-<版本> && ./deploy.sh
 - **模型上下文**：监控项字典、运维知识库（RAG）、监控健康度基线与设备 EOL、设备台账。
 - **隐私控制**：字段脱敏（云端 / 私有 / 离线三档）、主机组白名单和按任务设置推理强度。
 - **通知**：飞书、钉钉、企业微信、Teams、Slack 和邮件。
-- **维护窗口**：只读查看 Zabbix 里已有的维护。
+- **告警收敛**：把告警风暴收敛到根因，附 AI 评分。
+- **故障调查**：取证、影响链、处置建议，手动远程 ping / traceroute。
+- **触发器与监控配置**：触发器以禁用状态创建供审核；监控项 key、OID、模板、LLD、不支持监控项诊断。
+- **维护窗口**：一句话生成维护草稿，确认后才写入 Zabbix。
+- **平台体检**：检查 Zabbix Server 自身（队列、poller、缓存、HA 节点、proxy），附 AI 解读。
+- **报告与巡检**：运维、容量和 SLA 报告，手动运行并存档。
 
 <table>
   <tr>
@@ -82,43 +91,41 @@ cd RST-AI-Copilot-for-Zabbix-<版本> && ./deploy.sh
   </tr>
 </table>
 
-## 专业版与企业版
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/triage.zh.png" alt="告警风暴收敛到根因"></td>
+    <td width="50%"><img src=".github/assets/maintenance.zh.png" alt="等待确认的维护草稿"></td>
+  </tr>
+</table>
 
-专业版解锁 AI 引擎：**告警收敛**（告警风暴收敛到根因）、**故障调查**（自动取证、远程 ping / traceroute、故障调查报告）、**触发器与监控配置助手**（触发器以禁用状态创建供审核，监控项 key、OID、模板、LLD、不支持监控项诊断）、**维护窗口助手**（一句话生成维护草稿，确认后才写入 Zabbix）和**平台体检**（Zabbix Server 自身：队列、poller、缓存、HA 节点、proxy，附 AI 解读），另有**运维报告**、定时巡检和更多用户数。企业版增加面向组织规模的集成能力。升级只需在同一套部署上导入许可：不用重装，数据和主机指纹都保留。14 天试用包含企业版全部功能，限 1 台主机。
+## 企业版
 
-<details>
-<summary><b>版本对比</b></summary>
+适合想让 AI 多干些活，或需要接入公司现有体系的团队：
 
-| | 社区版（免费） | 专业版 | 企业版 |
-|---|:---:|:---:|:---:|
-| [功能](#功能) 中的全部内容 | ✅ | ✅ | ✅ |
-| 用户数 | 1 | 按席位 | 按报价 |
-| **告警收敛**：告警风暴收敛、根因定位与 AI 评分 | — | ✅ | ✅ |
-| **故障调查**：自动取证、影响链、远程 ping / traceroute、故障调查报告 | — | ✅ | ✅ |
-| **触发器与监控配置**：触发器表达式、监控项 key、OID、模板、LLD、不支持监控项诊断 | — | ✅ | ✅ |
-| **维护窗口助手**：起草、创建、取消维护 | — | ✅ | ✅ |
-| **平台体检**：Zabbix Server 体检与 AI 解读 | — | ✅ | ✅ |
-| **运维报告与巡检**：运维、容量与 SLA 报告，定时推送，定时巡检 | — | ✅ | ✅ |
-| 审计转发到外部 SIEM（syslog / webhook） | — | — | ✅ |
-| 多模型供应商故障切换 | — | — | ✅ |
-| OIDC 单点登录 / 企业身份集成 | — | — | ✅ |
-| 离线许可激活 | — | — | ✅ |
-| 节点数 | 1 | 1 | 不限 |
-| 模型调用 | 不限 | 不限 | 不限 |
+| | 社区版（开源） | 企业版 |
+|---|:---:|:---:|
+| [功能](#功能)一节的全部能力 | ✅ | ✅ |
+| **自主调查**：AI 多轮取证 | — | ✅ |
+| **故障调查报告**、**定时报告与定时巡检** | — | ✅ |
+| **单点登录**（OIDC）、飞书扫码登录、**职责分离** | — | ✅ |
+| **审计转发**到 SIEM、**多模型自动切换** | — | ✅ |
+| **离线激活许可证** | — | ✅ |
+| 价格 | 免费 | 每套每年 4,800 美元 |
+| 授权 | AGPL-3.0 | 商业许可，无 AGPL 义务 |
 
-详情与价格：[版本说明](https://reallysec.com/docs/zabbix-ai-copilot/editions)。试用与许可：[console.reallysec.com](https://console.reallysec.com)。
+官方安装包里已经带有编译后的企业版模块，默认锁定。管理员在**设置 → 产品激活**页激活许可证即可解锁，不用重装，也不用迁移数据。[申请 14 天试用](https://console.reallysec.com) · [版本对比](EDITIONS.zh-CN.md)
 
 <p align="center">
   <img src=".github/assets/investigation-report.zh.png" alt="故障调查报告" width="92%">
 </p>
 
-</details>
+**我们的承诺：** 已经开源的功能不会移进企业版，社区版也不会加用户数、查询量、故障量或模型调用量的限制。[全文](EDITIONS.zh-CN.md#开源承诺)
 
 ## 架构与数据边界
 
-- 入站：只有运维人员浏览器经 Caddy 访问 443。出站：大模型端点、你的 Zabbix API，以及 `license.reallysec.com`（企业版使用离线许可时不需要）。
+- 入站：只有运维人员浏览器经 Caddy 访问 443。出站：大模型端点、你的 Zabbix API，以及每天向 GitHub 查一次新版本（`RST_UPDATE_CHECK=0` 可关闭）。只有在线激活的企业版许可证才会连接 `license.reallysec.com`。
 - 对 Zabbix 只走只读 API 白名单；主机组白名单限定模型能查询的范围。
-- 发给模型之前先做字段脱敏；离线模式下数据不出网。
+- 发给模型之前先做字段脱敏；用本地模型并关闭更新检查时，不向外网发送任何数据。
 - 每次登录、查询、模型调用和设置变更都是审计事件，企业版可转发到外部 SIEM。
 
 ## 支持的版本
@@ -131,11 +138,15 @@ cd RST-AI-Copilot-for-Zabbix-<版本> && ./deploy.sh
 
 ## 支持
 
+- **新版本和安全修复**：在本仓库选 Watch › Custom，勾选 Releases 和 Security alerts。
 - **问题和 Bug**：提交 [issue](https://github.com/reallysec/RST-AI-Copilot-for-Zabbix/issues)。
 - **安全漏洞**：请勿公开提交 issue，按[安全策略](SECURITY.md)报告。
+- **参与贡献**：见[贡献指南](CONTRIBUTING.md)。
 
-## 许可
+## 许可证
 
-RST AI Copilot for Zabbix 是专有软件，以编译后的容器镜像形式按[《最终用户许可协议》](LICENSE)分发，每个安装包内也附有 `docs/EULA.md`。第三方组件及其许可见安装包内的 `THIRD-PARTY-NOTICES.md`。社区版无需许可即可免费使用；专业版和企业版通过在线激活或从 [console.reallysec.com](https://console.reallysec.com) 获取的离线许可文件启用。“RST”“Reallysec”“斯普朗克”及产品标识为商标。Zabbix 是 Zabbix LLC 的注册商标。RST AI Copilot for Zabbix 与 Zabbix LLC 无关联，也未获其认可或背书。
+本仓库的代码以 [GNU AGPL-3.0](LICENSE)（AGPL-3.0-only）授权。官方安装包里的企业版模块不是开源软件，适用[商业许可](LICENSE-COMMERCIAL.md)；付费客户也可以据此使用核心部分，不承担 AGPL 义务。第三方组件见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。“RST”“Reallysec”“斯普朗克”及产品标识是[商标](TRADEMARKS.md)。
+
+Zabbix 是 Zabbix LLC 的注册商标。RST AI Copilot for Zabbix 是独立产品，与 Zabbix LLC 无关联，也未获其认可或赞助；使用该名称仅为说明所适配的平台。
 
 © 安徽斯普朗克信息技术有限公司

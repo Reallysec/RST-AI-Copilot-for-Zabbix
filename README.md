@@ -1,18 +1,18 @@
 <p align="center">
-  <img src=".github/assets/product-mark.svg" width="96" height="96" alt="RST AI Copilot for Zabbix">
+  <img src="poc/frontend/public/product-mark.svg" width="96" height="96" alt="RST AI Copilot for Zabbix">
 </p>
 
 <h1 align="center">RST AI Copilot for Zabbix</h1>
 
 <p align="center">
   <b>Ask your network. Find the root cause.</b><br>
-  Self-hosted AI copilot for Zabbix that collapses alert storms into a single root cause, answers network questions in plain language, and proposes the fix —<br>
+  Open source, self-hosted AI copilot for Zabbix that collapses alert storms into a single root cause, answers network questions in plain language, and proposes the fix —<br>
   read-only by default, every change confirmed, air-gap ready.
 </p>
 
 <p align="center">
   <a href="https://github.com/reallysec/RST-AI-Copilot-for-Zabbix/releases"><img src="https://img.shields.io/github/v/release/reallysec/RST-AI-Copilot-for-Zabbix?label=release&color=D40000" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/free-Community_Edition-1BA9F5" alt="Free Community Edition">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-1BA9F5" alt="License: AGPL-3.0"></a>
   <img src="https://img.shields.io/badge/Zabbix-6.0%E2%80%937.4-D40000" alt="Zabbix 6.0 to 7.4">
   <img src="https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white" alt="Deploy with Docker">
   <a href="https://reallysec.com/en/docs/zabbix-ai-copilot"><img src="https://img.shields.io/badge/docs-reallysec.com-343741" alt="Documentation"></a>
@@ -43,7 +43,7 @@ Install with one command:
 curl -fsSL https://github.com/reallysec/RST-AI-Copilot-for-Zabbix/releases/latest/download/install.sh | sudo bash
 ```
 
-The script downloads the latest bundle, checks it against the signed release manifest, unpacks it into `/opt/rst-ai-copilot-for-zabbix` and runs `deploy.sh`. There is one bundle for every edition: without a licence it runs as the free Community Edition, and activating a licence on the **Settings → License** page unlocks Professional or Enterprise in place. On an offline host, run it elsewhere with `--download-only` and carry the bundle over.
+The script downloads the latest bundle, checks it against the signed release manifest, unpacks it into `/opt/rst-ai-copilot-for-zabbix` and runs `deploy.sh`. No account, registration or activation is needed. On an offline host, run it elsewhere with `--download-only` and carry the bundle over.
 
 Or download the bundle from [Releases](https://github.com/reallysec/RST-AI-Copilot-for-Zabbix/releases) yourself:
 
@@ -53,19 +53,23 @@ tar xzf RST-AI-Copilot-for-Zabbix-<version>.tar.gz
 cd RST-AI-Copilot-for-Zabbix-<version> && ./deploy.sh
 ```
 
-`deploy.sh` loads the images, generates secrets and the host fingerprint, asks for the LLM and Zabbix endpoints, and starts the stack behind Caddy TLS. The gateway is never exposed directly: Caddy is the only service that listens on the host. Open `https://<hostname-or-IP>/v2/` when it reports healthy.
+`deploy.sh` asks nothing: it loads the images, generates secrets and the `admin` password, starts the stack behind Caddy TLS and prints the address and password. The gateway is never exposed directly: Caddy is the only service that listens on the host. Open `https://<hostname-or-IP>/v2/`, sign in, and set the Zabbix connection and the model in the web UI.
 
 By default the certificate comes from Caddy's internal CA, so the browser warns until you trust its root certificate. To use your own certificate, edit the `tls` line in `Caddyfile` (see the installation guide in the bundle, `docs/INSTALL.md`).
 
-**Activate a licence** (skip for Community): open **Settings → License** as admin. Online: paste the licence key and activate; it binds to this host (needs outbound `license.reallysec.com:443`). Offline (Enterprise): copy the host fingerprint, get a licence file for it from [console.reallysec.com](https://console.reallysec.com) or sales, and import it.
+To build the image from source instead of using the official bundle:
 
-**Updates**: once a day the gateway checks this repository's Releases for a newer signed version (Settings). Downloading stages it; `sudo ./deploy/rst-update.sh` on the host installs it with a health check and automatic rollback.
+```bash
+docker build --build-arg BACKEND_STAGE=backend-plain -t rst-copilot .
+```
 
-**Upgrading from 2.0.1 or earlier**: 2.0.2 renamed the bundle, image and containers, so older gateways cannot update online to it. Upgrade once by hand: run the install command above (an existing `/opt/rst-zabbix-ai-copilot` install is upgraded in place), or unpack the bundle into the existing directory and run `./deploy.sh`, keeping `.env`. Stay in the existing directory: it names the data volumes and holds the licence's host fingerprint. Online updates work again afterwards.
+**Updates**: once a day the gateway looks for a newer signed version on this repository's Releases. Nothing is installed until an administrator starts it: one click in Settings, or `sudo ./deploy/rst-update.sh` on the host, with a health check and automatic rollback. Before it installs, you see the release notes of every version you skip, and Settings keeps a history of the last three updates. `RST_UPDATE_CHECK=0` turns the check off.
+
+**Upgrading from 2.0.1 or earlier**: 2.0.2 renamed the bundle, image and containers, so older gateways cannot update online to it. Upgrade once by hand: run the install command above (an existing `/opt/rst-zabbix-ai-copilot` install is upgraded in place), or unpack the bundle into the existing directory and run `./deploy.sh`, keeping `.env`. Stay in the existing directory: it names the data volumes and holds the license's host fingerprint. Online updates work again afterwards.
 
 ## Features
 
-Everything below is in the free Community Edition (one user, one node, no model-call limit; you bring your own model).
+Everything below is open source, with no limit on users, queries, problems or model calls. You bring your own model.
 
 - **Smart query**: natural language to Zabbix API calls (problems, events, items, history, triggers), result tables and trend charts, multi-turn follow-ups.
 - **Live problems**: Zabbix problem polling or a Zabbix webhook media type, a summary per problem, change signals, acknowledge from the copilot.
@@ -73,7 +77,12 @@ Everything below is in the free Community Edition (one user, one node, no model-
 - **Context for the model**: item-key dictionary, runbook knowledge base (RAG), monitoring-health baseline with device end-of-life, device inventory.
 - **Privacy controls**: field masking (cloud / private / offline), a host-group allowlist and per-task reasoning levels.
 - **Notifications**: Feishu, DingTalk, WeCom, Teams, Slack and email.
-- **Maintenance windows**: read-only list of the maintenances already in Zabbix.
+- **Alert correlation**: an alert storm collapsed to its root cause, with AI scoring.
+- **Problem investigation**: evidence, impact chain, next steps, remote ping / traceroute run by hand.
+- **Triggers and monitoring config**: trigger expressions created disabled for review, item keys, OIDs, templates, LLD, unsupported-item diagnosis.
+- **Maintenance windows**: one sentence to a maintenance draft, written to Zabbix only after you confirm.
+- **Platform checkup**: the Zabbix server itself (queues, pollers, caches, HA nodes, proxies) with an AI reading.
+- **Reports and inspections**: operations, capacity and SLA reports, run by hand and archived.
 
 <table>
   <tr>
@@ -82,10 +91,6 @@ Everything below is in the free Community Edition (one user, one node, no model-
   </tr>
 </table>
 
-## Professional and Enterprise
-
-Professional unlocks the AI engines: **alert correlation** (collapse an alert storm to its root cause), **problem investigation** (agentic evidence gathering, remote ping / traceroute, investigation report), a **trigger and monitoring-config copilot** (trigger expressions created disabled for review, item keys, OIDs, templates, LLD, unsupported-item diagnosis), a **maintenance-window assistant** (one sentence to a maintenance draft, written to Zabbix only after you confirm) and a **platform checkup** (the Zabbix server itself: queues, pollers, caches, HA nodes, proxies, with an AI reading), plus **reports**, scheduled inspections and more users. Enterprise adds organisation-scale integration. Upgrading is a licence import on the same install: no reinstall, data and host fingerprint are kept. A 14-day trial covers every Enterprise feature on one host.
-
 <table>
   <tr>
     <td width="50%"><img src=".github/assets/triage.en.png" alt="Alert storm collapsed to its root cause"></td>
@@ -93,39 +98,34 @@ Professional unlocks the AI engines: **alert correlation** (collapse an alert st
   </tr>
 </table>
 
-<details>
-<summary><b>Compare editions</b></summary>
+## Enterprise
 
-| | Community (free) | Professional | Enterprise |
-|---|:---:|:---:|:---:|
-| Everything under [Features](#features) | ✅ | ✅ | ✅ |
-| Users | 1 | per seat | as quoted |
-| **Alert correlation**: alert-storm convergence, root cause and AI scoring | — | ✅ | ✅ |
-| **Problem investigation**: evidence gathering, impact chain, remote ping / traceroute, investigation report | — | ✅ | ✅ |
-| **Triggers and monitoring config**: trigger expressions, item keys, OIDs, templates, LLD, unsupported-item diagnosis | — | ✅ | ✅ |
-| **Maintenance-window assistant**: draft, create and cancel maintenances | — | ✅ | ✅ |
-| **Platform checkup**: Zabbix server check-up with an AI reading | — | ✅ | ✅ |
-| **Reports and inspections**: operations, capacity and SLA reports, scheduled delivery, scheduled inspections | — | ✅ | ✅ |
-| Audit forwarding to an external SIEM (syslog / webhook) | — | — | ✅ |
-| Multi-provider LLM failover | — | — | ✅ |
-| OIDC single sign-on / enterprise identity | — | — | ✅ |
-| Offline licence activation | — | — | ✅ |
-| Nodes | 1 | 1 | unlimited |
-| Model calls | unlimited | unlimited | unlimited |
+For teams that want the AI to do more of the work, or need it to fit the company's systems:
 
-Details and pricing: [editions](https://reallysec.com/en/docs/zabbix-ai-copilot/editions). Trials and licences: [console.reallysec.com](https://console.reallysec.com).
+| | Community (open source) | Enterprise |
+|---|:---:|:---:|
+| Everything under [Features](#features) | ✅ | ✅ |
+| **Autonomous investigation**: the AI gathers evidence over several rounds | — | ✅ |
+| **Investigation reports**, **scheduled reports and inspections** | — | ✅ |
+| **Single sign-on** (OIDC), Feishu QR sign-in, **separation of duties** | — | ✅ |
+| **Audit forwarding** to a SIEM, **automatic model failover** | — | ✅ |
+| **Offline license activation** | — | ✅ |
+| Price | Free | US$4,800 per year for each installation |
+| License | AGPL-3.0 | Commercial, no AGPL obligations |
+
+The official bundle already contains the compiled Enterprise modules, locked. An administrator activates a license on the **Settings → License** page and they unlock in place, with no reinstall or data migration. [Start a 14-day trial](https://console.reallysec.com) · [Compare editions](EDITIONS.md)
 
 <p align="center">
   <img src=".github/assets/investigation-report.en.png" alt="Problem investigation report" width="92%">
 </p>
 
-</details>
+**Our commitment:** a feature that is open source will not move to Enterprise, and the Community Edition will not get limits on users, queries, problems or model calls. [Full text](EDITIONS.md#open-source-commitment)
 
 ## Architecture and data boundary
 
-- Ingress: the operator browser on 443 only, through Caddy. Egress: the LLM endpoint, your Zabbix API, and `license.reallysec.com` (not needed with an offline licence, Enterprise).
+- Ingress: the operator browser on 443 only, through Caddy. Egress: the LLM endpoint, your Zabbix API, and a daily check for new releases on GitHub (`RST_UPDATE_CHECK=0` turns it off). Only an online-activated Enterprise license contacts `license.reallysec.com`.
 - Read-only API whitelist on Zabbix; the host-group whitelist bounds what the model may query.
-- Field masking runs before anything reaches the model; in offline mode nothing leaves the network.
+- Field masking runs before anything reaches the model; with a local model and update checks off, nothing leaves the network.
 - Every login, query, model call and settings change is an audit event, forwardable to an external SIEM in the Enterprise edition.
 
 ## Supported versions
@@ -138,11 +138,15 @@ Details and pricing: [editions](https://reallysec.com/en/docs/zabbix-ai-copilot/
 
 ## Support
 
+- **New versions and security fixes**: choose Watch › Custom on this repository and tick Releases and Security alerts.
 - **Questions and bugs**: open an [issue](https://github.com/reallysec/RST-AI-Copilot-for-Zabbix/issues).
 - **Security vulnerabilities**: do not open a public issue; follow the [security policy](SECURITY.md).
+- **Contributing**: see the [contributing guide](CONTRIBUTING.md).
 
-## Licensing
+## License
 
-RST AI Copilot for Zabbix is proprietary software, distributed as compiled container images under the [End User License Agreement](LICENSE), also included in every bundle as `docs/EULA.md`. Third-party components and their licences are listed in `THIRD-PARTY-NOTICES.md` in the bundle. The Community Edition is free to use without a licence; Professional and Enterprise are activated online or with an offline licence file from [console.reallysec.com](https://console.reallysec.com). "RST", "Reallysec", "斯普朗克" and the product logos are trademarks. Zabbix is a registered trademark of Zabbix LLC. RST AI Copilot for Zabbix is not affiliated with or endorsed by Zabbix LLC.
+The code in this repository is licensed under the [GNU AGPL-3.0](LICENSE) (AGPL-3.0-only). The Enterprise modules in the official bundle are not open source; they are covered by the [commercial license](LICENSE-COMMERCIAL.md), which also lets paying customers use the core without the AGPL's obligations. Third-party components: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). "RST", "Reallysec", "斯普朗克" and the product logos are [trademarks](TRADEMARKS.md).
+
+Zabbix is a registered trademark of Zabbix LLC. RST AI Copilot for Zabbix is an independent product and is not affiliated with, endorsed by, or sponsored by Zabbix LLC; the name identifies the platform it works with.
 
 © Anhui Reallysec Information Technology Ltd.

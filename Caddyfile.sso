@@ -1,0 +1,65 @@
+# Caddy reverse proxy for the SSO-enabled stack (docker-compose.sso.yml).
+#
+# Differs from the Basic-Auth Caddyfile: login is handled by oauth2-proxy
+# (OIDC), not Caddy. Caddy here only:
+#   1. Terminates TLS.
+#   2. Forwards all traffic to oauth2-proxy, which enforces the OIDC session.
+#   3. Injects the gateway shared secret (passed through oauth2-proxy to the
+#      gateway) so the SPA never holds it.
+#
+# {$VARS} come from the caddy service env in docker-compose.sso.yml.
+
+{
+	admin off
+	# Certificate for SNI-less (bare IP) and unmatched handshakes; one name only.
+	# See Caddyfile for why.
+	default_sni {$CADDY_DEFAULT_SNI}
+	fallback_sni {$CADDY_DEFAULT_SNI}
+}
+
+{$CADDY_SITE_ADDRESS} {
+
+	# TLS — self-signed internal CA. For a public-trusted cert, replace with:
+	#   tls /etc/caddy/certs/cert.pem /etc/caddy/certs/key.pem
+	tls internal
+
+	# Health probes bypass SSO — uptime monitors reach them without a login redirect.
+	@health path /healthz /readyz
+	handle @health {
+		reverse_proxy gateway:8000
+	}
+
+	# /metrics is not served from outside; see Caddyfile.
+	handle /metrics {
+		respond 404
+	}
+
+	# Everything else (incl. /oauth2/* and the SPA) → oauth2-proxy, which runs
+	# the OIDC flow and proxies authenticated requests to the gateway. Caddy
+	# injects the shared secret; oauth2-proxy passes it through to the gateway.
+	handle {
+		reverse_proxy oauth2-proxy:4180 {
+			header_up X-RST-Gateway-Token {$RST_GATEWAY_SHARED_SECRET}
+			# oauth2-proxy passes a client's own X-Auth-Request-* through unchanged.
+			header_up -X-Auth-Request-*
+		}
+	}
+}
+
+# Any other host name or IP. Without this block Caddy answers an address that is
+# not in CADDY_SITE_ADDRESS with an empty 200 page — a blank browser tab and no
+# hint. Say what is wrong instead (421 Misdirected Request). An unlisted IP gets the
+# default_sni certificate, an unlisted host name the fallback_sni one (global block).
+:443 {
+	tls internal
+	header Content-Type "text/plain; charset=utf-8"
+	respond <<TXT
+		This address is not in the gateway's site list (CADDY_SITE_ADDRESS in .env).
+		Open one of the configured addresses, or add this one on the gateway host:
+		    ./deploy.sh --site "<host or IP> ..."
+
+		此地址不在网关的访问地址列表里（.env 的 CADDY_SITE_ADDRESS）。
+		请用已配置的地址打开，或在网关主机上加入这个地址：
+		    ./deploy.sh --site "<域名或 IP> ..."
+		TXT 421
+}

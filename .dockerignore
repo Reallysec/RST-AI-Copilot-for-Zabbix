@@ -1,0 +1,39 @@
+**/__pycache__
+**/.venv
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pyc
+**/.pytest_cache
+**/eval/last_run.json
+**/eval/failed_cases.yaml
+**/server_guid
+**/license.key
+**/license.json
+**/quota.json
+**/state/audit.db
+node_modules
+.git
+.github
+docs
+**/*.md
+!**/README.md
+# Shown when a license is activated (Dockerfile frontend stage) and shipped in the image.
+!LICENSE-COMMERCIAL.md
+!THIRD-PARTY-NOTICES.md
+# Release notes shown on the update page (poc/backend/update_notes.py).
+!CHANGELOG.md
+
+# ── Local secrets and pre-converge SDK forks must NEVER enter the image ──
+secrets/
+**/*.dk
+**/*.dk.b64
+**/*.fork-pre-converge
+
+# ── Runtime logs (not source) ──
+**/uvicorn.out.log
+**/uvicorn.err.log
+
+# ── The signing PRIVATE key never belongs in the image (only the public key) ──
+poc/keys/*private*
+poc/keys/*.key

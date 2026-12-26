@@ -1,0 +1,214 @@
+# SSO-enabled production stack — OIDC login via an oauth2-proxy forward-auth gate.
+#
+# Topology:
+#   browser → Caddy (TLS) → oauth2-proxy (OIDC client) → gateway → customer Zabbix
+#                                  │ OIDC
+#                                  ▼
+#                               IdP  —  bundled Keycloak (profile: bundled-idp)
+#                                       OR the customer's Entra / Okta / Keycloak
+#
+# The gateway trusts the verified identity headers oauth2-proxy injects
+# (X-Forwarded-Email / -User / -Groups); see poc/backend/auth.py. Full guide: docs/SSO.md.
+# Like the prod stack, this connects to the customer's EXISTING Zabbix — set it
+# in the UI (Settings → Zabbix connection) or ZABBIX_URL (+ ZABBIX_TOKEN) in .env.
+#
+# ── Quick start (demo / test, bundled Keycloak) ────────────────────────────
+#   mkdir -p state && openssl rand -hex 16 > state/machine-id
+#   printf 'RST_GATEWAY_SHARED_SECRET=%s\nOAUTH2_PROXY_COOKIE_SECRET=%s\nCADDY_SITE_ADDRESS=localhost\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 16)" > .env
+#   docker compose -f docker-compose.sso.yml --profile bundled-idp up -d --build
+#   open https://localhost/   → redirected to Keycloak → log in
+#   test user:  analyst / analyst123
+#   Always enter through Caddy: it adds the gateway shared secret, without which
+#   every /api/* call is refused. oauth2-proxy publishes no host port for that reason.
+#
+# ── Production (customer IdP) ──────────────────────────────────────────────
+#   Do NOT use --profile bundled-idp. In .env set:
+#     OIDC_ISSUER_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET   (from the IdP)
+#     OAUTH2_PROXY_COOKIE_SECRET=$(openssl rand -hex 16)
+#     OAUTH2_PROXY_REDIRECT_URL=https://<site>/oauth2/callback
+#     OAUTH2_PROXY_SKIP_OIDC_DISCOVERY=false
+#     OAUTH2_PROXY_WHITELIST_DOMAINS=<IdP host[:port]>   (logout goes there)
+#     OIDC_LOGOUT_URL=<IdP end-session URL>   (not needed for Keycloak)
+#     RST_ADMIN_PASSWORD_HASH  (in-app login used when the licence lacks SSO;
+#                               generate it as in docker-compose.prod.yml, $ → $$)
+#   Register redirect URI  https://<site>/oauth2/callback  at the IdP.
+
+services:
+  # Bundled IdP — only starts with `--profile bundled-idp`. Customers with an
+  # existing IdP (Entra / Okta / their Keycloak) skip this and point the
+  # OIDC_* vars at it instead.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: rst-ai-copilot-for-zabbix-sso-keycloak
+    profiles: ["bundled-idp"]
+    command: ["start-dev", "--import-realm"]
+    environment:
+      - KC_BOOTSTRAP_ADMIN_USERNAME=${KEYCLOAK_ADMIN_USER:-admin}
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      # KC_HOSTNAME = the browser-facing Keycloak URL. The token `iss` is built
+      # from it, so oauth2-proxy's OIDC_ISSUER_URL + LOGIN_URL must match.
+      - KC_HOSTNAME=${KEYCLOAK_PUBLIC_URL:-http://localhost:18081}
+      - KC_HTTP_ENABLED=true
+      - KC_HEALTH_ENABLED=true
+    volumes:
+      - ./keycloak/realm-rst.json:/opt/keycloak/data/import/realm-rst.json:ro
+      - ./keycloak/realm-saml-idp.json:/opt/keycloak/data/import/realm-saml-idp.json:ro
+    ports:
+      - "${KEYCLOAK_PORT:-18081}:8080"
+
+  # Bundled demo LDAP directory — stands in for the customer's AD/LDAP. Keycloak
+  # federates users from it (realm-rst.json -> components). Only with the profile.
+  openldap:
+    image: osixia/openldap:1.5.0
+    container_name: rst-ai-copilot-for-zabbix-sso-openldap
+    profiles: ["bundled-idp"]
+    command: ["--copy-service"]
+    environment:
+      - LDAP_ORGANISATION=RST
+      - LDAP_DOMAIN=rst.local
+      - LDAP_ADMIN_PASSWORD=${LDAP_ADMIN_PASSWORD:-ldapadmin}
+    volumes:
+      - ./keycloak/ldap-seed.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-rst-users.ldif:ro
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
+    container_name: rst-ai-copilot-for-zabbix-sso-oauth2-proxy
+    environment:
+      - OAUTH2_PROXY_HTTP_ADDRESS=0.0.0.0:4180
+      - OAUTH2_PROXY_PROVIDER=oidc
+      - OAUTH2_PROXY_OIDC_ISSUER_URL=${OIDC_ISSUER_URL:-http://localhost:18081/realms/rst-copilot}
+      # Split-URL OIDC — the browser reaches the IdP on a different address than
+      # oauth2-proxy does (host loopback vs. the docker network). Discovery is
+      # skipped, endpoints given explicitly: LOGIN_URL is browser-facing,
+      # REDEEM_URL / JWKS_URL are oauth2-proxy back-channel. For a customer IdP
+      # with ONE publicly-reachable URL, set OAUTH2_PROXY_SKIP_OIDC_DISCOVERY=false
+      # and leave only OAUTH2_PROXY_OIDC_ISSUER_URL.
+      - OAUTH2_PROXY_SKIP_OIDC_DISCOVERY=${OAUTH2_PROXY_SKIP_OIDC_DISCOVERY:-true}
+      - OAUTH2_PROXY_LOGIN_URL=${OIDC_LOGIN_URL:-http://localhost:18081/realms/rst-copilot/protocol/openid-connect/auth}
+      - OAUTH2_PROXY_REDEEM_URL=${OIDC_REDEEM_URL:-http://keycloak:8080/realms/rst-copilot/protocol/openid-connect/token}
+      - OAUTH2_PROXY_OIDC_JWKS_URL=${OIDC_JWKS_URL:-http://keycloak:8080/realms/rst-copilot/protocol/openid-connect/certs}
+      - OAUTH2_PROXY_CLIENT_ID=${OIDC_CLIENT_ID:-rst-copilot-proxy}
+      - OAUTH2_PROXY_CLIENT_SECRET=${OIDC_CLIENT_SECRET:-rst-oauth2-proxy-dev-secret}
+      # Encrypts the session cookie: no default, a known value would let anyone forge a login.
+      - OAUTH2_PROXY_COOKIE_SECRET=${OAUTH2_PROXY_COOKIE_SECRET:?set OAUTH2_PROXY_COOKIE_SECRET in .env (openssl rand -hex 16)}
+      - OAUTH2_PROXY_EMAIL_DOMAINS=*
+      - OAUTH2_PROXY_UPSTREAMS=http://gateway:8000
+      # The site analysts open (through Caddy). Default: the single site name; set
+      # it when CADDY_SITE_ADDRESS lists several names.
+      - OAUTH2_PROXY_REDIRECT_URL=${OAUTH2_PROXY_REDIRECT_URL:-https://${CADDY_DEFAULT_SNI:-${CADDY_SITE_ADDRESS:-localhost}}/oauth2/callback}
+      # Always behind Caddy's TLS: HTTPS-only cookie, Caddy's X-Forwarded-* trusted.
+      - OAUTH2_PROXY_COOKIE_SECURE=${OAUTH2_PROXY_COOKIE_SECURE:-true}
+      - OAUTH2_PROXY_REVERSE_PROXY=${OAUTH2_PROXY_REVERSE_PROXY:-true}
+      # PASS_USER_HEADERS hands the verified identity to the gateway as X-Forwarded-Email /
+      # -User / -Groups. X-Auth-Request-* only go on responses; the gateway ignores them.
+      - OAUTH2_PROXY_SET_XAUTHREQUEST=true
+      - OAUTH2_PROXY_PASS_USER_HEADERS=true
+      # Go straight to the IdP (no oauth2-proxy "sign in" interstitial).
+      - OAUTH2_PROXY_SKIP_PROVIDER_BUTTON=true
+      # Hosts an absolute rd= may send the browser to: the IdP, for logout (see
+      # RST_SSO_LOGOUT_URL on the gateway). Give host:port when the URL has a port;
+      # a bare "*" did not match it, so sign_out dropped the IdP logout and the
+      # next visit logged straight back in. Customer IdP: its host, e.g.
+      # login.microsoftonline.com.
+      - OAUTH2_PROXY_WHITELIST_DOMAINS=${OAUTH2_PROXY_WHITELIST_DOMAINS:-localhost:18081}
+      # Own cookie name: the default _oauth2_proxy would clash with a sibling RST
+      # product on the same host (cookies are not scoped by port).
+      - OAUTH2_PROXY_COOKIE_NAME=_rst_zabbix_oauth2
+      # Docker injects the host's proxy (~/.docker/config.json) into containers;
+      # internal hops go direct. Not "*": a customer IdP may only be reachable
+      # through that proxy.
+      - NO_PROXY=gateway,keycloak,localhost,127.0.0.1
+      - no_proxy=gateway,keycloak,localhost,127.0.0.1
+    # No host port: only Caddy adds the gateway shared secret, so a request that
+    # skips Caddy gets past the IdP login and then a 401 on every /api/* call.
+    depends_on:
+      - gateway
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # Same tag as docker-compose.prod.yml (scripts/build-release.sh keeps both in step).
+    image: rst-ai-copilot-for-zabbix-gateway:${GATEWAY_IMAGE_TAG:-2.3.0}
+    container_name: rst-ai-copilot-for-zabbix-sso-gateway
+    restart: unless-stopped
+    environment:
+      # Customer Zabbix (this stack ships no Zabbix); usually set in the UI instead.
+      - ZABBIX_URL=${ZABBIX_URL:-}
+      - ZABBIX_TOKEN=${ZABBIX_TOKEN:-}
+      - ZABBIX_USER=${ZABBIX_USER:-}
+      - ZABBIX_PASSWORD=${ZABBIX_PASSWORD:-}
+      - ZABBIX_PUBLIC_URL=${ZABBIX_PUBLIC_URL:-}
+      - RST_INDEX_WHITELIST=${RST_INDEX_WHITELIST:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://ark.cn-beijing.volces.com/api/v3}
+      - LLM_MODEL=${LLM_MODEL:-}
+      - APP_VERSION=${APP_VERSION:-${GATEWAY_IMAGE_TAG:-2.3.0}}
+      # Shared secret — injected upstream by Caddy; oauth2-proxy passes it through.
+      - RST_GATEWAY_SHARED_SECRET=${RST_GATEWAY_SHARED_SECRET:?set RST_GATEWAY_SHARED_SECRET in .env}
+      - RST_ADMIN_TOKEN=${RST_ADMIN_TOKEN:-}
+      # In-app login, as in docker-compose.prod.yml. While SSO is in effect it
+      # stays off (session_auth.login_enabled); a licence without sso_oidc turns
+      # SSO off and this login takes over — without it, everyone who got past
+      # oauth2-proxy would be admin via the shared secret. Empty hash = the
+      # shipped admin / Admin@123, refused from any remote client.
+      - RST_LOGIN_ENABLED=true
+      - RST_ADMIN_PASSWORD_HASH=${RST_ADMIN_PASSWORD_HASH:-}
+      - RST_LICENSE_PUBLIC_KEY_PATH=/app/keys/license_public.pem
+      - LICENSE_SERVER_URL=${LICENSE_SERVER_URL:-https://license.reallysec.com}
+      - RST_AUDIT_ENABLED=${RST_AUDIT_ENABLED:-true}
+      # ─── SSO (forward-auth) ───
+      - RST_SSO_ENABLED=true
+      - RST_SSO_ENFORCE=${RST_SSO_ENFORCE:-true}
+      # Logout link: clear oauth2-proxy's cookie, then end the IdP session as well —
+      # otherwise the next visit logs straight back in. Default: Keycloak's
+      # end-session endpoint under OIDC_ISSUER_URL. Another IdP sets OIDC_LOGOUT_URL
+      # to its end-session URL, with one query parameter at most (it is not
+      # URL-encoded here). Its host must be in OAUTH2_PROXY_WHITELIST_DOMAINS.
+      - RST_SSO_LOGOUT_URL=${RST_SSO_LOGOUT_URL:-/oauth2/sign_out?rd=${OIDC_LOGOUT_URL:-${OIDC_ISSUER_URL:-http://localhost:18081/realms/rst-copilot}/protocol/openid-connect/logout?client_id=${OIDC_CLIENT_ID:-rst-copilot-proxy}}}
+      # IdP groups granted admin (RBAC). Empty = no group-based admin gating.
+      - RST_RBAC_ADMIN_GROUPS=${RST_RBAC_ADMIN_GROUPS:-}
+    # Every other .env key reaches the gateway through this (see the same line in
+    # docker-compose.prod.yml).
+    # Short form on purpose: the long `path:` / `required:` form needs Compose
+    # 2.24+, and older hosts would fail to parse this file on an online update.
+    # deploy.sh always writes .env.
+    env_file:
+      - .env
+    volumes:
+      - sso_gateway_state:/app/state
+      # 容器硬件指纹源 —— 见 docker-compose.prod.yml 同位置注释。
+      - ./state/machine-id:/etc/machine-id:ro
+      # 一键在线更新的共享目录 —— 见 docker-compose.prod.yml 同位置注释。
+      - ./updater:/var/lib/rst-zabbix/updater
+      # 更新记录，只有宿主机能写 —— 见 docker-compose.prod.yml 同位置注释。
+      - ./.rst-update/public:/var/lib/rst-zabbix/history:ro
+
+  caddy:
+    image: caddy:2
+    container_name: rst-ai-copilot-for-zabbix-sso-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - CADDY_SITE_ADDRESS=${CADDY_SITE_ADDRESS:?set CADDY_SITE_ADDRESS}
+      # SNI fallback for bare-IP / unmatched access (see Caddyfile); one name only.
+      # deploy.sh writes it to .env; the localhost default keeps a hand-written .env
+      # that lists several site names (and predates this variable) starting.
+      - CADDY_DEFAULT_SNI=${CADDY_DEFAULT_SNI:-localhost}
+      - RST_GATEWAY_SHARED_SECRET=${RST_GATEWAY_SHARED_SECRET:?set RST_GATEWAY_SHARED_SECRET}
+      # No outbound proxy for Caddy (see docker-compose.prod.yml).
+      - NO_PROXY=*
+      - no_proxy=*
+    volumes:
+      - ./Caddyfile.sso:/etc/caddy/Caddyfile:ro
+      - sso_caddy_data:/data
+      - sso_caddy_config:/config
+    depends_on:
+      - oauth2-proxy
+
+volumes:
+  sso_gateway_state:
+  sso_caddy_data:
+  sso_caddy_config:

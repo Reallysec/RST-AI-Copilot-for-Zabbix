@@ -1,0 +1,92 @@
+zabbix_export:
+  version: '7.0'
+  media_types:
+    - name: 'RST Copilot'
+      type: WEBHOOK
+      parameters:
+        - name: URL
+          value: 'https://copilot.example.local/api/alerts/ingest'
+        - name: Token
+          value: '<RST_ALERT_WEBHOOK_SECRET>'
+        - name: GatewayToken
+          value: '<RST_GATEWAY_SHARED_SECRET, leave empty if unset>'
+        - name: HTTPProxy
+          value: ''
+        - name: event_id
+          value: '{EVENT.ID}'
+        - name: event_value
+          value: '{EVENT.VALUE}'
+        - name: event_name
+          value: '{EVENT.NAME}'
+        - name: event_nseverity
+          value: '{EVENT.NSEVERITY}'
+        - name: event_severity
+          value: '{EVENT.SEVERITY}'
+        - name: event_date
+          value: '{EVENT.DATE}'
+        - name: event_time
+          value: '{EVENT.TIME}'
+        - name: event_recovery_id
+          value: '{EVENT.RECOVERY.ID}'
+        - name: event_opdata
+          value: '{EVENT.OPDATA}'
+        - name: event_tags
+          value: '{EVENT.TAGSJSON}'
+        - name: trigger_id
+          value: '{TRIGGER.ID}'
+        - name: trigger_description
+          value: '{TRIGGER.DESCRIPTION}'
+        - name: host_id
+          value: '{HOST.ID}'
+        - name: host_name
+          value: '{HOST.NAME}'
+        - name: host_host
+          value: '{HOST.HOST}'
+        - name: host_ip
+          value: '{HOST.IP}'
+      script: |
+        var params = JSON.parse(value);
+        if (!params.URL || !params.Token) {
+            throw 'RST Copilot webhook: URL and Token are required';
+        }
+        var skip = {URL: 1, Token: 1, GatewayToken: 1, HTTPProxy: 1};
+        var body = {};
+        Object.keys(params).forEach(function (k) {
+            if (!skip[k]) {
+                body[k] = params[k];
+            }
+        });
+        try {
+            body.event_tags = JSON.parse(body.event_tags);
+        } catch (e) {
+            body.event_tags = [];
+        }
+        var req = new HttpRequest();
+        if (params.HTTPProxy) {
+            req.setProxy(params.HTTPProxy);
+        }
+        req.addHeader('Content-Type: application/json');
+        req.addHeader('X-RST-Alert-Token: ' + params.Token);
+        if (params.GatewayToken && params.GatewayToken.charAt(0) !== '<') {
+            req.addHeader('X-RST-Gateway-Token: ' + params.GatewayToken);
+        }
+        var resp = req.post(params.URL, JSON.stringify(body));
+        var status = req.getStatus();
+        Zabbix.log(4, '[RST Copilot webhook] HTTP ' + status + ': ' + resp);
+        if (status < 200 || status >= 300) {
+            throw 'RST Copilot returned HTTP ' + status + ': ' + resp;
+        }
+        return 'OK';
+      timeout: 10s
+      description: |
+        Pushes trigger problems and recoveries to RST AI Copilot for Zabbix
+        (POST /api/alerts/ingest). Set Token to the gateway's RST_ALERT_WEBHOOK_SECRET.
+      message_templates:
+        - event_source: TRIGGERS
+          operation_mode: PROBLEM
+          subject: 'Problem: {EVENT.NAME}'
+          message: 'Problem: {EVENT.NAME} on {HOST.NAME}'
+        - event_source: TRIGGERS
+          operation_mode: RECOVERY
+          subject: 'Resolved: {EVENT.NAME}'
+          message: 'Resolved: {EVENT.NAME} on {HOST.NAME}'

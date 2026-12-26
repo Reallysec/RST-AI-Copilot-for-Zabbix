@@ -35,7 +35,7 @@ services:
     # Tag is installer-managed: deploy/rst-update.sh writes GATEWAY_IMAGE_TAG into
     # .env on a health-gated release install / rollback. The default here is the
     # release version source of truth (scripts/build-release.sh reads it).
-    image: rst-ai-copilot-for-zabbix-gateway:${GATEWAY_IMAGE_TAG:-2.2.3}
+    image: rst-ai-copilot-for-zabbix-gateway:${GATEWAY_IMAGE_TAG:-2.3.0}
     container_name: rst-ai-copilot-for-zabbix-gateway
     restart: unless-stopped
     # Resource ceiling so one runaway request / memory leak can't starve the
@@ -65,7 +65,7 @@ services:
       # ── Auth — required in this stack. Caddy injects the shared secret upstream. ──
       - RST_GATEWAY_SHARED_SECRET=${RST_GATEWAY_SHARED_SECRET:?set RST_GATEWAY_SHARED_SECRET in .env}
       - RST_ADMIN_TOKEN=${RST_ADMIN_TOKEN:?set RST_ADMIN_TOKEN in .env}
-      # In-app login (named accounts, roles, EULA consent) is always on here.
+      # In-app login (named accounts, roles) is always on here.
       # Empty hash = the shipped admin / Admin@123, which is published: the
       # gateway refuses it from any remote client until a hash is set.
       - RST_LOGIN_ENABLED=true
@@ -76,7 +76,7 @@ services:
       # ── Online update (content packs + image releases) ──
       # Running version: the heartbeat reports it, and release_store only offers
       # a release newer than this. Follows GATEWAY_IMAGE_TAG (rst-update.sh bumps it).
-      - APP_VERSION=${APP_VERSION:-${GATEWAY_IMAGE_TAG:-2.2.3}}
+      - APP_VERSION=${APP_VERSION:-${GATEWAY_IMAGE_TAG:-2.3.0}}
       # Release staging — a HOST bind mount (see volumes) so the host-side
       # deploy/rst-update.sh reads what the gateway downloaded and verified.
       - RST_RELEASE_DIR=/app/release
@@ -110,6 +110,8 @@ services:
       # One-click upgrade: shared with the host updater (rst-zabbix-updater), which
       # reads request.json from here and reports progress in status.json.
       - ./updater:/var/lib/rst-zabbix/updater
+      # Update history, written by the host only (updater, rst-update.sh, deploy.sh).
+      - ./.rst-update/public:/var/lib/rst-zabbix/history:ro
 
   caddy:
     image: caddy:2

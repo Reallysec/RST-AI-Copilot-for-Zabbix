@@ -1,0 +1,11 @@
+panels:
+- id: p1
+  title: 当前未恢复的问题
+  description: 当前所有未恢复的问题数
+  index: Zabbix servers
+  type: count
+  dsl:
+    method: problem.get
+    params:
+      recent: true
+  auto_refresh_seconds: 0

@@ -1,0 +1,4 @@
+masking_mode: cloud
+audit:
+  enabled: 'true'
+engine: zabbix
