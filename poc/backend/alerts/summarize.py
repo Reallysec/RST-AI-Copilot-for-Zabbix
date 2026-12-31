@@ -24,6 +24,12 @@ from ..zabbix_client import severity_int
 
 logger = logging.getLogger("rst.alerts.summarize")
 
+# 句子长短由提示词管，这里只是兜底。给得太小时，关不掉推理的模型会把额度全花在
+# 思考上，正文返回空或只有半句（1024 时 GLM-5.3、Kimi-K3.1-Pro 实测仍会用满）。
+_MAX_TOKENS = 4096
+# 不随额度放宽：告警要等摘要出来才入库，而 Zabbix 媒介类型 10 秒就超时。
+_TIMEOUT_S = 15.0
+
 _SYSTEM = (
     "你是网络运维值班助手。用一句简体中文（不超过 30 字）概括该 Zabbix 故障："
     "点明故障现象、涉及设备/接口与可能影响，直述结论，不要复述字段名、不加前缀。"
@@ -77,11 +83,18 @@ async def _one_sentence(system: str, payload: dict[str, Any], limit: int) -> str
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False, default=str)},
             ],
             temperature=0,
-            max_tokens=120,
-            timeout=15.0,
+            reasoning="none",  # 一句话摘要
+            max_tokens=_MAX_TOKENS,
+            timeout=_TIMEOUT_S,
         )
         text = (resp.choices[0].message.content or "").strip()
-        return " ".join(text.split()).strip('"“”')[:limit]
+        text = " ".join(text.split()).strip('"“”')
+        finish_reason = getattr(resp.choices[0], "finish_reason", None)
+        if not text:
+            logger.warning("alert_summary_empty: finish_reason=%s", finish_reason)
+        elif finish_reason == "length":
+            logger.warning("alert_summary_truncated: finish_reason=%s", finish_reason)
+        return text[:limit]
     except Exception as e:  # noqa: BLE001 — best-effort, never block ingest
         logger.warning("alert_summarize_failed: %s", e)
         return ""

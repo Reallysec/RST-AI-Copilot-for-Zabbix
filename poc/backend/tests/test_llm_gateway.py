@@ -8,8 +8,10 @@ HTTP is faked with httpx.MockTransport underneath the real OpenAI SDK, so the
 SDK's own error parsing (body → .code, X-Request-Id → .request_id) is exercised.
 """
 
+import asyncio
 import json
 import ssl
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -150,6 +152,53 @@ def test_tls_failure_is_recognised():
     assert f is not None and f.api_code == "llm_gw_tls_failed" and f.failover
 
 
+def _self_signed(tmp_path) -> ssl.SSLContext:
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "127.0.0.1")])
+    now = datetime.now(timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(1).not_valid_before(now - timedelta(days=1)).not_valid_after(now + timedelta(days=1))
+            .sign(key, hashes.SHA256()))
+    pem = tmp_path / "server.pem"
+    pem.write_bytes(cert.public_bytes(serialization.Encoding.PEM) + key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(pem)
+    return ctx
+
+
+@pytest.mark.parametrize("server_tls,verify,code", [
+    (True, False, "llm_timeout"),         # connected fine, the model is just slow
+    (True, True, "llm_gw_tls_failed"),    # untrusted certificate
+    (False, False, "llm_gw_tls_failed"),  # handshake fails: the port speaks plain HTTP
+])
+async def test_https_timeout_is_not_a_tls_failure(monkeypatch, tmp_path, server_tls, verify, code):
+    """A read timeout over TLS has ssl.SSLWantReadError (an SSLError) in its chain."""
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    async def serve(reader, writer):
+        if server_tls:
+            await reader.read()  # never answers
+        else:
+            await reader.read(1)
+            writer.write(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+        writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0, ssl=_self_signed(tmp_path) if server_tls else None)
+    try:
+        port = server.sockets[0].getsockname()[1]
+        p = Provider(id="p", base_url=f"https://127.0.0.1:{port}/v1", api_key="k", model="m", tls_verify=verify)
+        with pytest.raises((LLMGatewayError, AllProvidersFailed)) as ei:
+            await LLMRouter([p]).chat_completion(messages=_MSG, timeout=1.0)
+    finally:
+        server.close()
+    assert llm_error(ei.value).code == code
+
+
 # ── <think> splitting ───────────────────────────────────────────────────────
 
 def test_split_think():
@@ -238,6 +287,33 @@ def test_qwen_on_vllm_uses_chat_template_kwargs():
         "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3-32b") == "dashscope"
     # Qwen hosted on Ark still goes by the Ark rules.
     assert llm_reasoning.detect_family("https://ark.cn-beijing.volces.com/api/v3", "qwen3-32b") == "ark"
+
+
+# ── no SDK-level retries ────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("tls", [{}, {"tls_verify": False}])
+async def test_timeout_sends_one_request(monkeypatch, tls):
+    """The SDK retries twice by default, turning one timeout into three.
+
+    A real local server that never answers: the SDK's HTTP library differs
+    between major versions (httpx / httpx2), so there is no one place to patch."""
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    sent = []
+
+    async def hang(reader, writer):
+        sent.append((await reader.readline()).split()[1])
+        await reader.read()  # until the client gives up
+        writer.close()
+
+    server = await asyncio.start_server(hang, "127.0.0.1", 0)
+    try:
+        port = server.sockets[0].getsockname()[1]
+        p = Provider(id="p", base_url=f"http://127.0.0.1:{port}/v1", api_key="k", model="m", **tls)
+        with pytest.raises(AllProvidersFailed, match="timed out"):
+            await LLMRouter([p]).chat_completion(messages=[{"role": "user", "content": "x"}], timeout=0.5)
+    finally:
+        server.close()
+    assert sent == [b"/v1/chat/completions"] and p.consec_failures == 1
 
 
 # ── TLS options ─────────────────────────────────────────────────────────────

@@ -7,7 +7,7 @@
 | 位置 | 路径 |
 | --- | --- |
 | 宿主机 | `<install>/updater`（`<install>` = 客户 `.env` 和 compose 文件所在目录） |
-| 网关容器内 | `/var/lib/rst-zabbix/updater`（bind mount，容器以 root 运行） |
+| 网关容器内 | `/var/lib/rst-zabbix/updater`（bind mount，网关进程的 uid 是 10001，`spool/` 归它所有；更早的版本以 root 运行） |
 
 ```
 updater/

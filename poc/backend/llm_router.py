@@ -167,7 +167,9 @@ def _tls_reason(e: BaseException) -> str:
     cur: BaseException | None = e
     while cur is not None and id(cur) not in seen:
         seen.add(id(cur))
-        if isinstance(cur, ssl.SSLError) or "CERTIFICATE_VERIFY_FAILED" in str(cur):
+        # SSLWantRead / WantWrite 只是「还在等数据」，读超时的异常链里就有，不算 TLS 失败。
+        waiting = isinstance(cur, (ssl.SSLWantReadError, ssl.SSLWantWriteError))
+        if (isinstance(cur, ssl.SSLError) and not waiting) or "CERTIFICATE_VERIFY_FAILED" in str(cur):
             return str(cur)[:200]
         cur = cur.__cause__ or cur.__context__
     return ""
@@ -211,7 +213,10 @@ def _tls_verify(p: "Provider") -> bool | ssl.SSLContext:
 
 def build_client(p: "Provider") -> AsyncOpenAI:
     """一家 provider 的 SDK 客户端。默认 TLS 设置时不传 http_client，跟原来一模一样。"""
-    kwargs: dict[str, Any] = {"api_key": p.api_key, "base_url": p.base_url, "timeout": p.timeout_s}
+    # SDK 默认 max_retries=2：一次超时会再原样重试两次，调用方要等 3 倍超时。
+    # 失败换 provider 由路由层做（failover），SDK 层不重试。
+    kwargs: dict[str, Any] = {"api_key": p.api_key, "base_url": p.base_url, "timeout": p.timeout_s,
+                              "max_retries": 0}
     verify = _tls_verify(p)
     if verify is not True:
         kwargs["http_client"] = DefaultAsyncHttpxClient(verify=verify)

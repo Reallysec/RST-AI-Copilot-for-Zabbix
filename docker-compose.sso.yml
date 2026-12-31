@@ -129,7 +129,7 @@ services:
       context: .
       dockerfile: Dockerfile
     # Same tag as docker-compose.prod.yml (scripts/build-release.sh keeps both in step).
-    image: rst-ai-copilot-for-zabbix-gateway:${GATEWAY_IMAGE_TAG:-2.3.0}
+    image: rst-ai-copilot-for-zabbix-gateway:${GATEWAY_IMAGE_TAG:-2.3.1}
     container_name: rst-ai-copilot-for-zabbix-sso-gateway
     restart: unless-stopped
     environment:
@@ -143,7 +143,7 @@ services:
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://ark.cn-beijing.volces.com/api/v3}
       - LLM_MODEL=${LLM_MODEL:-}
-      - APP_VERSION=${APP_VERSION:-${GATEWAY_IMAGE_TAG:-2.3.0}}
+      - APP_VERSION=${APP_VERSION:-${GATEWAY_IMAGE_TAG:-2.3.1}}
       # Shared secret — injected upstream by Caddy; oauth2-proxy passes it through.
       - RST_GATEWAY_SHARED_SECRET=${RST_GATEWAY_SHARED_SECRET:?set RST_GATEWAY_SHARED_SECRET in .env}
       - RST_ADMIN_TOKEN=${RST_ADMIN_TOKEN:-}

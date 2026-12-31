@@ -30,6 +30,9 @@ secrets/
 **/*.dk.b64
 **/*.fork-pre-converge
 
+# ── Backend tests are never imported at runtime ──
+poc/backend/tests
+
 # ── Runtime logs (not source) ──
 **/uvicorn.out.log
 **/uvicorn.err.log

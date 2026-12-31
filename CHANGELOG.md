@@ -9,6 +9,52 @@
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-31
+
+### 变更
+
+- 网关镜像不再包含编译工具、测试文件和调试信息，压缩后从约 210 MB 减到约 79 MB，离线包和在线更新的下载量随之减少。
+- 镜像里的 Python 依赖改为固定版本，同一个版本号每次构建得到的依赖都相同。
+
+### 修复
+
+- 告警一句话摘要的输出额度从 120 提到 4096，并要求模型不思考，减少会思考的模型返回空摘要或半句话的情况；
+  摘要为空或被截断时会记一条日志。单次调用的超时仍是 15 秒，思考较慢的模型可能因超时没有摘要，
+  建议告警摘要使用响应快或不思考的模型。
+- 模型超时后不再自动重试两次，按设定的超时时间报错；以前最长要等 3 倍时间，告警也会因此晚入库。
+  偶发的网络错误和限流（429）同样不再自动重试：企业版配置了备用服务商时会换下一家，否则直接报错，需要稍后重试。
+- 通过 HTTPS 连接的模型响应超时，不再误报成“TLS 证书校验失败”，改为提示超时；真正的证书错误和握手失败仍照常提示。
+
+### 安全
+
+- 网关进程不再以 root 运行，改用容器内的普通用户（uid 10001）。启动时会自动调整已有数据的属主，许可证的主机指纹不变，
+  不需要手动操作。
+
+### Improvements
+
+- The gateway image no longer contains build tools, test files or debug symbols. Compressed, it went from about 210 MB
+  to about 79 MB, so the offline bundle and online updates are smaller downloads.
+- The Python dependencies in the image have fixed versions, so every build of a release contains the same ones.
+
+### Fixes
+
+- The output limit for one-sentence alert summaries went from 120 to 4096 tokens, and the model is asked not to think
+  first, so models that think return fewer empty or cut-off summaries. An empty or cut-off summary is now logged. Each
+  call still times out after 15 seconds, so a slow thinking model may leave an alert without a summary; use a fast or
+  non-thinking model for alert summaries.
+- A model call that times out is no longer retried twice; it fails after the timeout you set. Before, it could take
+  three times as long, and alerts were stored late because of it. Occasional network errors and rate limits (429) are
+  no longer retried either: with a backup provider configured, the Enterprise edition moves on to it; otherwise the
+  call fails and you try again later.
+- A model reached over HTTPS that responds too slowly is now reported as a timeout, not as a failed TLS certificate
+  check. Real certificate errors and failed handshakes are still reported as before.
+
+### Security
+
+- The gateway process no longer runs as root. It uses an unprivileged user (uid 10001) in the container. At startup it
+  changes the owner of existing data by itself, and the host fingerprint of the license stays the same, so there is
+  nothing to do by hand.
+
 ## [2.3.0] - 2026-12-27
 
 ### 升级前请注意

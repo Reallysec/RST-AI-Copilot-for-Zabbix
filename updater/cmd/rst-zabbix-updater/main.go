@@ -41,7 +41,7 @@ func main() {
 	dir := flag.String("dir", "", "install directory (holds .env and the compose file)")
 	compose := flag.String("compose", composeDefault, "compose file(s), ':'-separated, relative to -dir (default $RST_ZABBIX_COMPOSE_FILE, else "+
 		upgrade.DefaultComposeFile+" if present, else "+upgrade.SSOComposeFile+")")
-	spoolUID := flag.Int("spool-uid", -1, "uid/gid of the gateway container user, owner of updater/spool (-1: do not chown; the gateway runs as root)")
+	spoolUID := flag.Int("spool-uid", 10001, "uid/gid of the gateway container user, owner of updater/spool (-1: do not chown)")
 	poll := flag.Duration("poll", 2*time.Second, "how often to look for a request")
 	healthTimeout := flag.Duration("health-timeout", 5*time.Minute, "how long the new version may take to become healthy")
 	showVersion := flag.Bool("version", false, "print the version and exit")

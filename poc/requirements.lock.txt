@@ -1,0 +1,44 @@
+# 交付镜像实际装的那一棵依赖树（含传递依赖）。镜像装的是这份锁（见 Dockerfile），
+# 不是 requirements.txt：那里全是 >=，同一个 tag 在不同日期构建会装出不同的依赖。
+#
+# 改了 requirements.txt，或要升级依赖时重新生成：先让 Dockerfile 的 pydeps 阶段临时
+# 改装 requirements.txt 并构建镜像，再从这个刚构建的镜像里导出，不要用装过别的包的容器：
+#
+#   docker run --rm --entrypoint pip <镜像> freeze | LC_ALL=C sort -f
+#
+# backend/tests/test_requirements_lock.py 盯着「直接依赖都在锁里」。
+annotated-doc==0.0.7
+annotated-types==0.9.0
+anyio==4.17.0
+APScheduler==3.11.4
+certifi==2026.11.20
+cffi==2.1.1
+click==8.5.1
+cryptography==51.0.1
+fastapi==0.170.8
+h11==0.16.0
+httpcore2==2.18.4
+httpcore==1.0.9
+httptools==0.9.0
+httpx2==2.18.4
+httpx==0.29.0
+idna==3.22
+jiter==0.21.0
+openai==3.76.1
+opentelemetry-api==1.46.2
+prometheus_client==0.27.0
+pycparser==3.12
+pydantic==2.14.4
+pydantic_core==2.50.5
+python-dotenv==1.2.5
+PyYAML==6.0.5
+sniffio==1.3.1
+starlette==1.11.2
+truststore==0.10.5
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+tzlocal==5.4.5
+uvicorn==0.58.0
+uvloop==0.24.0
+watchfiles==1.3.0
+websockets==17.4

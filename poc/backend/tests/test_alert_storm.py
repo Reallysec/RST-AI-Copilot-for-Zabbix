@@ -57,6 +57,31 @@ async def test_info_alert_gets_no_summary(llm):
     assert await summ.summarize(a) == "" and llm == []
 
 
+@pytest.mark.parametrize("kind", ["alert", "incident"])
+@pytest.mark.parametrize("content,choice,logged", [
+    (None, {"finish_reason": "length"}, ["alert_summary_empty: finish_reason=length"]),
+    (None, {}, ["alert_summary_empty: finish_reason=None"]),
+    ("核心交换机宕", {"finish_reason": "length"}, ["alert_summary_truncated: finish_reason=length"]),
+    ("核心交换机宕机", {"finish_reason": "stop"}, []),
+    ("核心交换机宕机", {}, []),
+])
+async def test_empty_or_cut_summary_is_logged(monkeypatch, caplog, kind, content, choice, logged):
+    seen = {}
+
+    async def chat(**kw):
+        seen.update(kw)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content), **choice)]), None
+
+    monkeypatch.setattr(summ, "get_router", lambda: SimpleNamespace(chat_completion=chat))
+    a = store.normalize(zev(1, "core", "1"))
+    with caplog.at_level("WARNING", logger="rst.alerts.summarize"):
+        got = await (summ.summarize(a) if kind == "alert" else summ.summarize_incident({}, [a]))
+    assert got == (content or "")
+    # room for a model that thinks regardless, and an explicit "don't think"
+    assert seen["max_tokens"] >= 4096 and seen["reasoning"] == "none"
+    assert [r.getMessage() for r in caplog.records] == logged
+
+
 async def test_storm_is_summarised_once_per_incident(monkeypatch, llm):
     events = [zev(1, "core", "1"), zev(2, "acc-a", "2"), zev(3, "acc-b", "3"), zev(4, "lonely", "9")]
 

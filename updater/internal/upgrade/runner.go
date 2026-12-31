@@ -206,7 +206,7 @@ func (r *Runner) verifier() *release.Verifier {
 }
 
 // Prepare creates the shared layout. spoolOwner (uid/gid of the gateway
-// container user) gets the spool; -1 skips chown (the gateway runs as root).
+// container user) gets the spool; -1 skips chown.
 func (r *Runner) Prepare(spoolOwner int) error {
 	d := r.Shared()
 	if err := os.MkdirAll(string(d), 0o755); err != nil {
